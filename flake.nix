@@ -25,8 +25,11 @@
       name = "deno";
       linuxOnly = true;
 
-      # deno reads the name it was called by: `dx` is `deno x`.
-      multicall.programs = [ { name = "deno"; aliases = [ "dx" ]; } ];
+      # deno reads the name it was called by: `dx` is `deno x`. Upstream ships
+      # no man page, only `deno help`.
+      multicall.programs = [
+        { name = "deno"; noMan = true; aliases = [ { name = "dx"; noMan = true; } ]; }
+      ];
 
       # Runs TypeScript, a node: module (a lazy part of the snapshot) and BigInt.
       smoke = [ "eval" "const n: bigint = 1n << 70n; const { arch } = await import('node:process'); console.log('unpins-smoke-ok', String(n), arch.length > 2)" ];
