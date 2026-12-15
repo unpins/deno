@@ -1,0 +1,65 @@
+32-bit targets and ppc64le.
+
+- The simulator's heap page has to be the real ppc64's (512K), or the snapshot
+  it writes does not load on the target.
+- binding.cc asserted 64-bit sizes and alignments; same values there.
+
+--- a/src/binding.cc
++++ b/src/binding.cc
+@@ -57,17 +57,16 @@
+ 
+ static_assert(sizeof(v8::Locker) == sizeof(size_t) * 2, "Locker size mismatch");
+ 
++constexpr size_t details_align = alignof(v8::ScriptCompiler::CompilationDetails);
+ static_assert(sizeof(v8::ScriptCompiler::CompilationDetails) ==
+-                  sizeof(int64_t) * 3,
++                  sizeof(int64_t) * 2 + details_align,
+               "CompilationDetails size mismatch");
+ 
+ static_assert(
+     sizeof(v8::ScriptCompiler::Source) ==
+-        align_to<size_t>(sizeof(size_t) * 8 + sizeof(int) * 2 +
+-                         // the last field before CompilationDetails on 32-bit
+-                         // systems will have a padding
+-                         align_to<int64_t>(sizeof(size_t)) +
+-                         sizeof(v8::ScriptCompiler::CompilationDetails)),
++        (sizeof(size_t) * 9 + sizeof(int) * 2 + details_align - 1) /
++                details_align * details_align +
++            sizeof(v8::ScriptCompiler::CompilationDetails),
+     "Source size mismatch");
+ 
+ static_assert(sizeof(v8::ReturnValue<v8::Value>) == sizeof(size_t) * 1,
+@@ -4455,16 +4454,18 @@
+   heap->CollectGarbageForTesting(stack_state);
+ }
+ 
+-class alignas(16) RustObjButAlign16 : public RustObj {};
++namespace cppgc_constants = cppgc::internal::api_constants;
++class alignas(cppgc_constants::kMaxSupportedAlignment) RustObjMaxAlign
++    : public RustObj {};
+ 
+ RustObj* cppgc__make_garbage_collectable(v8::CppHeap* heap, size_t size,
+                                          size_t alignment) {
+-  if (alignment <= 8) {
++  if (alignment <= cppgc_constants::kDefaultAlignment) {
+     return cppgc::MakeGarbageCollected<RustObj>(heap->GetAllocationHandle(),
+                                                 cppgc::AdditionalBytes(size));
+   }
+-  if (alignment <= 16) {
+-    return cppgc::MakeGarbageCollected<RustObjButAlign16>(
++  if (alignment <= cppgc_constants::kMaxSupportedAlignment) {
++    return cppgc::MakeGarbageCollected<RustObjMaxAlign>(
+         heap->GetAllocationHandle(), cppgc::AdditionalBytes(size));
+   }
+   return nullptr;
+--- a/v8/src/base/build_config.h
++++ b/v8/src/base/build_config.h
+@@ -62,7 +62,7 @@
+     V8_TARGET_ARCH_STORES_RETURN_ADDRESS_ON_STACK ? 1 : 0;
+ 
+ // Number of bits to represent the page size for paged spaces.
+-#if defined(V8_HOST_ARCH_PPC64) && !defined(V8_OS_AIX)
++#if (defined(V8_HOST_ARCH_PPC64) || defined(V8_TARGET_ARCH_PPC64)) && !defined(V8_OS_AIX)
+ // Native PPC linux has large (64KB) physical pages.
+ // Simulator (and Aix) need to use the same value as x64.
+ constexpr int kPageSizeBits = 19;

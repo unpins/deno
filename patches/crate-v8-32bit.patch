@@ -1,0 +1,103 @@
+32-bit targets, in the v8 crate.
+
+- The dynamic import() callbacks returned a bare pointer where C++ expects a
+  MaybeLocal<Promise>. i386 System V returns a struct through a hidden pointer,
+  so V8 read garbage. A repr(C) struct, as module.rs already does.
+- `Source` was smaller than C++'s, which then wrote past its end.
+- TypeId is an array of pointers, aligned to 4 there.
+
+--- a/src/isolate.rs
++++ b/src/isolate.rs
+@@ -257,7 +257,7 @@
+     Local<'s, Value>,
+     Local<'s, String>,
+     Local<'s, FixedArray>,
+-  ) -> *mut Promise;
++  ) -> PromiseRet;
+ 
+ #[cfg(all(
+   target_family = "windows",
+@@ -317,7 +317,7 @@
+       resource_name: Local<'s, Value>,
+       specifier: Local<'s, String>,
+       import_attributes: Local<'s, FixedArray>,
+-    ) -> *mut Promise {
++    ) -> PromiseRet {
+       scope_adapter::<F>(
+         context,
+         host_defined_options,
+@@ -325,7 +325,7 @@
+         specifier,
+         import_attributes,
+       )
+-      .map_or_else(null_mut, |return_value| return_value.as_non_null().as_ptr())
++      .map_or_else(|| PromiseRet(null_mut()), |v| PromiseRet(v.as_non_null().as_ptr()))
+     }
+ 
+     #[cfg(all(
+@@ -422,7 +422,7 @@
+     Local<'s, String>,
+     ModuleImportPhase,
+     Local<'s, FixedArray>,
+-  ) -> *mut Promise;
++  ) -> PromiseRet;
+ 
+ #[cfg(all(
+   target_family = "windows",
+@@ -487,7 +487,7 @@
+       specifier: Local<'s, String>,
+       import_phase: ModuleImportPhase,
+       import_attributes: Local<'s, FixedArray>,
+-    ) -> *mut Promise {
++    ) -> PromiseRet {
+       scope_adapter::<F>(
+         context,
+         host_defined_options,
+@@ -496,7 +496,7 @@
+         import_phase,
+         import_attributes,
+       )
+-      .map_or_else(null_mut, |return_value| return_value.as_non_null().as_ptr())
++      .map_or_else(|| PromiseRet(null_mut()), |v| PromiseRet(v.as_non_null().as_ptr()))
+     }
+ 
+     #[cfg(all(
+@@ -2650,7 +2650,7 @@
+       || size_of::<TypeId>() == size_of::<u128>()
+   );
+   assert!(
+-    align_of::<TypeId>() == align_of::<u64>()
++    align_of::<TypeId>() <= align_of::<u64>()
+       || align_of::<TypeId>() == align_of::<u128>()
+   );
+ };
+@@ -2761,3 +2761,7 @@
+     self
+   }
+ }
++
++/// `MaybeLocal<Promise>` as C++ returns it.
++#[repr(C)]
++pub struct PromiseRet(*mut Promise);
+--- a/src/script_compiler.rs
++++ b/src/script_compiler.rs
+@@ -61,6 +61,10 @@
+   fn v8__ScriptCompiler__CachedDataVersionTag() -> u32;
+ }
+ 
++#[repr(C)]
++#[derive(Debug)]
++struct CompilationDetails(int, i64, i64);
++
+ /// Source code which can then be compiled to a UnboundScript or Script.
+ #[repr(C)]
+ #[derive(Debug)]
+@@ -76,7 +80,7 @@
+   _consume_cache_task: usize,
+   _compile_hint_callback: usize,
+   _compile_hint_callback_data: usize,
+-  _compilation_details: [usize; 3],
++  _compilation_details: CompilationDetails,
+ }
+ 
+ /// Compilation data that the embedder can cache and pass back to speed up future

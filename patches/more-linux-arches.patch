@@ -1,0 +1,76 @@
+i686, armv7l, ppc64le and riscv64: Node's names for them (process.arch, npm's
+cpu field), npm's esbuild packages, and 32-bit sysinfo fields.
+
+--- a/cli/tools/bundle/esbuild.rs
++++ b/cli/tools/bundle/esbuild.rs
+@@ -27,6 +27,10 @@
+   match (std::env::consts::ARCH, std::env::consts::OS) {
+     ("x86_64", "linux") => "linux-x64",
+     ("aarch64", "linux") => "linux-arm64",
++    ("x86", "linux") => "linux-ia32",
++    ("arm", "linux") => "linux-arm",
++    ("powerpc64", "linux") => "linux-ppc64",
++    ("riscv64", "linux") => "linux-riscv64",
+     ("x86_64", "macos" | "apple") => "darwin-x64",
+     ("aarch64", "macos" | "apple") => "darwin-arm64",
+     ("x86_64", "windows") => "win32-x64",
+--- a/ext/ffi/lib.rs
++++ b/ext/ffi/lib.rs
+@@ -35,13 +35,9 @@
+ use symbol::Symbol;
+ use turbocall::op_ffi_get_turbocall_target;
+ 
+-#[cfg(not(target_pointer_width = "64"))]
+-compile_error!("platform not supported");
+-
+ const _: () = {
+   assert!(size_of::<c_char>() == 1);
+   assert!(size_of::<c_short>() == 2);
+-  assert!(size_of::<*const ()>() == 8);
+ };
+ 
+ pub const UNSTABLE_FEATURE_NAME: &str = "ffi";
+--- a/ext/node/polyfills/_process/process.ts
++++ b/ext/node/polyfills/_process/process.ts
+@@ -45,6 +45,10 @@
+     return "arm64";
+   } else if (build.arch == "riscv64gc") {
+     return "riscv64";
++  } else if (build.arch == "i686") {
++    return "ia32";
++  } else if (build.arch == "armv7") {
++    return "arm";
+   } else if (build.arch == "loongarch64") {
+     return "loong64";
+   } else if (build.arch == "powerpc64le") {
+--- a/ext/os/sys_info.rs
++++ b/ext/os/sys_info.rs
+@@ -222,12 +222,12 @@
+       // SAFETY: `sysinfo` initializes the struct.
+       let info = unsafe { info.assume_init() };
+       let mem_unit = info.mem_unit as u64;
+-      mem_info.swap_total = info.totalswap * mem_unit;
+-      mem_info.swap_free = info.freeswap * mem_unit;
+-      mem_info.total = info.totalram * mem_unit;
+-      mem_info.free = info.freeram * mem_unit;
++      mem_info.swap_total = (info.totalswap as u64) * mem_unit;
++      mem_info.swap_free = (info.freeswap as u64) * mem_unit;
++      mem_info.total = (info.totalram as u64) * mem_unit;
++      mem_info.free = (info.freeram as u64) * mem_unit;
+       mem_info.available = mem_info.free;
+-      mem_info.buffers = info.bufferram * mem_unit;
++      mem_info.buffers = (info.bufferram as u64) * mem_unit;
+     }
+ 
+     // Gets the available memory from /proc/meminfo in linux for compatibility
+--- a/libs/npm/lib.rs
++++ b/libs/npm/lib.rs
+@@ -471,6 +471,8 @@
+   match rust_arch {
+     "x86_64" => "x64",
+     "aarch64" => "arm64",
++    "x86" => "ia32",
++    "powerpc64" => "ppc64",
+     value => value,
+   }
+ }
